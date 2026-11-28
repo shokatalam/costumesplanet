@@ -7,7 +7,7 @@ import { getOriginalPhoto, getHeroGraphic, onImageMapUpdate, refreshImageMap } f
 import { BlogCard } from "./BlogCard";
 import { ShoppingChecklist } from "./ShoppingChecklist";
 import { getScrapedItems, onItemMapUpdate } from "../data/costumeLinks";
-import { tidyProductList, type ProductLink } from "../data/itemUtils";
+import { tidyProductList, mergeExactLinks, type ProductLink } from "../data/itemUtils";
 import type { GuideSection } from "../data/guides";
 import { getExternalLinks } from "../data/costumeAuthLinks";
 import { useDocumentMeta } from "../hooks/useDocumentMeta";
@@ -232,8 +232,11 @@ export function BlogPost() {
 
   const scraped = getScrapedItems(costume.slug);
   const tidied = scraped ? tidyProductList(scraped) : [];
-  const items: ProductLink[] =
-    costume.curatedItems ?? (tidied.length > 0 ? tidied : costume.items.map((it) => ({ name: it.name, url: it.amazonUrl })));
+  const items: ProductLink[] = costume.curatedItems
+    ? mergeExactLinks(costume.curatedItems, tidied, `${costume.slug} ${costume.characterName ?? ""}`)
+    : tidied.length > 0
+      ? tidied
+      : costume.items.map((it) => ({ name: it.name, url: it.amazonUrl }));
 
   const intro = costume.introSection.split("\n\n");
   const external = getExternalLinks(costume.slug, costume.category);

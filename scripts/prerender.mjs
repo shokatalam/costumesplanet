@@ -37,12 +37,12 @@ const vite = await createServer({
   appType: "custom",
   optimizeDeps: { noDiscovery: true, include: [] },
 });
-let costumes, categories, getCostumesByCategory, getExternalLinks, tidyProductList, heroSlugs;
+let costumes, categories, getCostumesByCategory, getExternalLinks, tidyProductList, mergeExactLinks, heroSlugs;
 let hubs, hubFor, isIndexable, relatedGuides, anchorName, quickFact, legacyHubSlugs;
 try {
   ({ costumes, categories, getCostumesByCategory } = await vite.ssrLoadModule("/src/app/data/costumes.ts"));
   ({ getExternalLinks } = await vite.ssrLoadModule("/src/app/data/costumeAuthLinks.ts"));
-  ({ tidyProductList } = await vite.ssrLoadModule("/src/app/data/itemUtils.ts"));
+  ({ tidyProductList, mergeExactLinks } = await vite.ssrLoadModule("/src/app/data/itemUtils.ts"));
   ({ heroSlugs } = await vite.ssrLoadModule("/src/app/data/heroImages.ts"));
   ({ hubs, hubFor, isIndexable, relatedGuides, anchorName, quickFact, legacyHubSlugs, categoryPath: catPath } =
     await vite.ssrLoadModule("/src/app/data/site.ts"));
@@ -145,8 +145,8 @@ const listOfCostumes = (list) =>
 
 // Same priority as BlogPost: curated list, then scraped products, then generated items
 function itemsFor(c) {
-  if (c.curatedItems) return c.curatedItems;
   const scraped = tidyProductList(itemMap[c.slug]?.items || []);
+  if (c.curatedItems) return mergeExactLinks(c.curatedItems, scraped, `${c.slug} ${c.characterName ?? ""}`);
   return scraped.length ? scraped : c.items.map((i) => ({ name: i.name, url: i.amazonUrl }));
 }
 const paras = (text) => text.split("\n\n").map((p) => `<p>${esc(p)}</p>`).join("");

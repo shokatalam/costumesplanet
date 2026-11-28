@@ -5,6 +5,8 @@ export interface ProductLink {
   name: string;
   url: string;
   note?: string;
+  /** true when the link goes to a specific Amazon product (/dp/ASIN), not a search */
+  exact?: boolean;
 }
 
 export function cleanItemName(name: string): string {
@@ -27,10 +29,93 @@ export function tidyProductList(items: { name: string; url: string }[]): Product
     if (!raw?.url?.startsWith("http") || !raw.name) continue;
     const name = cleanItemName(raw.name);
     if (!name || /^(how to|the .* costume idea|.*(dressing guide|costume guide|a guide to))/i.test(name)) continue;
+    // Section headings captured as items ("The Ultimate Guide to…", "Essential Items of…")
+    if (/\bguide\b|\b(essential|must-have|key|main) (items?|pieces|elements|steps)\b|\bitems (for|you need|of)\b|\bultimate\b|\brecreate\b|\btransform|\bwith (these|this|the) (steps|items|essentials?)\b|^(create|complete|build|make) (an?|your|the)\b|\b(tips|components|elements)\b/i.test(name)) continue;
     const key = raw.url.split("?")[0];
     if (seen.has(key)) continue;
     seen.add(key);
     out.push({ name, url: raw.url });
   }
+  return out;
+}
+
+// ── Restoring exact product links on hand-written guides ──
+// Hand-written guides list pieces with notes but link to Amazon searches. The
+// original posts linked each piece to a specific product. Match the two by
+// name so each curated piece points at the exact product again, then append
+// any original products that didn't match so none are lost.
+
+const COLORS = new Set("black white red blue green yellow orange pink purple grey gray brown tan beige gold golden silver navy teal cream ivory maroon burgundy crimson scarlet dark light pale bright platinum blonde blond auburn copper".split(" "));
+// Words that describe an item but don't say what it is: never enough for a match.
+const MODIFIERS = new Set("leather faux fur wool cotton satin velvet plastic latex foam knit knitted rubber metal metallic sequin sequinned long short straight curly wavy slim tight loose oversized baggy round plain large small big tall high low mini thin thick toy fake real heavy lightweight soft classic vintage retro medieval pirate men women womens mens kid child unisex".split(" "));
+const STOP = new Set("a an the or and with for of to in on at by set costume cosplay adult adults kids prop props optional if needed diy upgrade alternative style look piece pieces your you fastest complete option full ready made pack".split(" "));
+
+// Item types: if both names say what kind of thing they are, the kinds must agree.
+const TYPES = new Set("wig mask plush necklace earring ring bracelet shirt hoodie sweater jacket coat dress skirt trouser pant jean legging tight sock boot shoe sneaker sandal slipper hat cap beanie beret glove belt glasse sunglasse sword dagger cape cloak robe vest tie wand bat prop gun pistol shield bag".split(" "));
+
+function words(name: string): string[] {
+  return name
+    .toLowerCase()
+    .replace(/\([^)]*\)/g, " ")
+    .split(/[^a-z]+/)
+    .filter((w) => w.length > 1 && !STOP.has(w))
+    .map((w) => (w.length > 3 && w.endsWith("s") && !w.endsWith("ss") ? w.slice(0, -1) : w));
+}
+
+function tokens(name: string, ignore: Set<string>): { nouns: Set<string>; colors: Set<string>; types: Set<string> } {
+  const nouns = new Set<string>();
+  const colors = new Set<string>();
+  const types = new Set<string>();
+  const raw = name.toLowerCase().replace(/\([^)]*\)/g, " ").split(/[^a-z]+/).map((w) => (w.length > 3 && w.endsWith("s") && !w.endsWith("ss") ? w.slice(0, -1) : w));
+  for (const w of raw) if (TYPES.has(w)) types.add(w);
+  for (const w of words(name)) {
+    if (ignore.has(w) || MODIFIERS.has(w)) continue;
+    (COLORS.has(w) ? colors : nouns).add(w);
+  }
+  return { nouns, colors, types };
+}
+
+const isExact = (url: string) => /amazon\.[a-z.]+\/(?:[^/]+\/)?(?:dp|gp\/product)\//i.test(url);
+
+/**
+ * @param character words naming the character (from the slug or title). They're
+ *   ignored when matching, so "Thanos costume set" can't grab "Thanos Mask".
+ */
+export function mergeExactLinks(curated: ProductLink[], scraped: ProductLink[], character = ""): ProductLink[] {
+  const ignore = new Set(words(character.replace(/-/g, " ")));
+  const pool = scraped.filter((s) => isExact(s.url)).map((s) => ({ ...s, t: tokens(s.name, ignore), used: false }));
+  if (!pool.length) return curated;
+
+  const out: ProductLink[] = curated.map((c) => ({ ...c }));
+  const ct = curated.map((c) => tokens(c.name, ignore));
+
+  // Score every pair, then assign greedily from the best match down.
+  const pairs: { i: number; j: number; score: number }[] = [];
+  ct.forEach((a, i) =>
+    pool.forEach((b, j) => {
+      let shared = 0;
+      a.nouns.forEach((w) => b.t.nouns.has(w) && shared++);
+      if (!shared) return;
+      let colors = 0;
+      a.colors.forEach((w) => b.t.colors.has(w) && colors++);
+      // A red wig is not a brown wig: both name a colour and none agree.
+      if (a.colors.size && b.t.colors.size && !colors) return;
+      const ta = [...a.types], tb = [...b.t.types];
+      if (ta.length && tb.length && !ta.some((x) => tb.includes(x))) return;
+      const score = shared / Math.min(a.nouns.size || 1, b.t.nouns.size || 1) + colors * 0.1;
+      if (score >= 0.5) pairs.push({ i, j, score });
+    })
+  );
+  pairs.sort((x, y) => y.score - x.score);
+  const done = new Set<number>();
+  for (const { i, j } of pairs) {
+    if (done.has(i) || pool[j].used) continue;
+    out[i].url = pool[j].url;
+    out[i].exact = true;
+    pool[j].used = true;
+    done.add(i);
+  }
+
+  for (const p of pool) if (!p.used) out.push({ name: p.name, url: p.url, exact: true });
   return out;
 }
