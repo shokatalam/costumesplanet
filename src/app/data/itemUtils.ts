@@ -22,21 +22,24 @@ export function cleanItemName(name: string): string {
 
 // Scraped lists repeat products (a summary list and a detailed list in the
 // same post) and include post headings captured as "items". Clean both.
+// Section headings that the scraper captured as items. They usually share a
+// link with the first real product, so they must not win the de-duplication.
+const HEADING =
+  /^(how to|the .* costume idea)|\b(dressing|guide|ideas?|essentials?|anatomy|assembling|crafting|comprehensive|step-by-step|ultimate|recreate|transform\w*|tips|components|elements)\b|\b(must-have|key|main) (items?|pieces)\b|\bitems? (for|you need|you needed|of)\b|\bwith (these|this|the) (steps|items|essentials?)\b|^(create|complete|build|make) (an?|your|the|own)\b|\bhalloween costume$|\?$/i;
+
 export function tidyProductList(items: { name: string; url: string }[]): ProductLink[] {
-  const seen = new Set<string>();
-  const out: ProductLink[] = [];
+  const byUrl = new Map<string, ProductLink>();
   for (const raw of items) {
     if (!raw?.url?.startsWith("http") || !raw.name) continue;
     const name = cleanItemName(raw.name);
-    if (!name || /^(how to|the .* costume idea|.*(dressing guide|costume guide|a guide to))/i.test(name)) continue;
-    // Section headings captured as items ("The Ultimate Guide to…", "Essential Items of…")
-    if (/\bguide\b|\b(essential|must-have|key|main) (items?|pieces|elements|steps)\b|\bitems (for|you need|of)\b|\bultimate\b|\brecreate\b|\btransform|\bwith (these|this|the) (steps|items|essentials?)\b|^(create|complete|build|make) (an?|your|the)\b|\b(tips|components|elements)\b/i.test(name)) continue;
+    if (!name || HEADING.test(name)) continue;
     const key = raw.url.split("?")[0];
-    if (seen.has(key)) continue;
-    seen.add(key);
-    out.push({ name, url: raw.url });
+    const prev = byUrl.get(key);
+    // Same product listed twice (summary list + detailed list): keep the
+    // shorter, more product-like name.
+    if (!prev || name.length < prev.name.length) byUrl.set(key, { name, url: raw.url });
   }
-  return out;
+  return [...byUrl.values()];
 }
 
 // ── Restoring exact product links on hand-written guides ──
