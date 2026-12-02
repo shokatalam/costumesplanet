@@ -95,6 +95,12 @@ export function mergeExactLinks(curated: ProductLink[], scraped: ProductLink[], 
     pool.forEach((b, j) => {
       let shared = 0;
       a.nouns.forEach((w) => b.t.nouns.has(w) && shared++);
+      // "Starlight costume" vs "Starlight Costume": both are just the character's
+      // complete outfit once the character name is set aside.
+      if (!a.nouns.size && !b.t.nouns.size) {
+        pairs.push({ i, j, score: 0.6 });
+        return;
+      }
       if (!shared) return;
       let colors = 0;
       a.colors.forEach((w) => b.t.colors.has(w) && colors++);
