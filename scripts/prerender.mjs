@@ -86,7 +86,14 @@ const baseHead = template
   .replace(/\s*<meta\s+name="robots"[\s\S]*?\/>/, "")
   .replace(/\s*<link\s+rel="canonical"[\s\S]*?\/>/, "");
 
-const PRERENDER_CSS = `<style>
+// Visitors with JavaScript never see the plain pre-rendered HTML: it stays in
+// the page (crawlers and AI tools read it from the source) but is invisible
+// until the app replaces it, with a small spinner in the meantime. If the app
+// fails to start within 4 seconds, the plain version is revealed as a fallback.
+const PRERENDER_CSS = `<script>document.documentElement.classList.add("js")</script><style>
+.js #root .pr{visibility:hidden;animation:pr-show 0s 4s forwards}
+.js #root:has(>.pr)::after{content:"";position:fixed;top:45%;left:50%;width:36px;height:36px;margin:-18px 0 0 -18px;border:3px solid #e5e7eb;border-top-color:#1a237e;border-radius:50%;animation:pr-spin .8s linear infinite,pr-hide 0s 4s forwards}
+@keyframes pr-show{to{visibility:visible}}@keyframes pr-hide{to{opacity:0}}@keyframes pr-spin{to{transform:rotate(360deg)}}
 #root .pr{max-width:860px;margin:0 auto;padding:24px 16px;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;line-height:1.6;color:#1f2937}
 #root .pr h1{font-size:2rem;line-height:1.2;margin:16px 0}#root .pr h2{font-size:1.4rem;margin:28px 0 8px}
 #root .pr h3{font-size:1.1rem;margin:16px 0 4px}#root .pr a{color:#7c3aed}#root .pr img{max-width:100%;height:auto;border-radius:12px}
