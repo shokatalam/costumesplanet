@@ -73,7 +73,7 @@ function toSafeUrl(url: string, productName: string): string {
   return `https://www.amazon.com/s?k=${encodeURIComponent(q)}&tag=${AFFILIATE_TAG}`;
 }
 
-function AmazonButton({ url, name }: { url: string; name?: string }) {
+function AmazonButton({ url, name, compact = false }: { url: string; name?: string; compact?: boolean }) {
   const safeHref = toSafeUrl(url, name || "Halloween costume");
   return (
     <motion.a
@@ -82,12 +82,13 @@ function AmazonButton({ url, name }: { url: string; name?: string }) {
       href={safeHref}
       target="_blank"
       rel="noopener noreferrer nofollow sponsored"
-      className="group/btn relative inline-flex items-center gap-2 px-5 py-2.5 bg-gradient-to-r from-[#FF9900] to-[#ffb84d] text-white text-sm rounded-xl shadow-[0_4px_16px_rgba(255,153,0,0.25)] hover:shadow-[0_6px_24px_rgba(255,153,0,0.4)] transition-all whitespace-nowrap overflow-hidden"
+      aria-label={name ? `Buy ${name} on Amazon` : "Buy on Amazon"}
+      className={`group/btn relative inline-flex items-center gap-2 ${compact ? "px-3.5 py-2 text-xs" : "px-5 py-2.5 text-sm"} bg-gradient-to-r from-[#FF9900] to-[#ffb84d] text-white rounded-xl shadow-[0_4px_16px_rgba(255,153,0,0.25)] hover:shadow-[0_6px_24px_rgba(255,153,0,0.4)] transition-all whitespace-nowrap overflow-hidden`}
       style={{ fontWeight: 600 }}
     >
       <span className="absolute inset-0 bg-gradient-to-r from-transparent via-white/20 to-transparent -translate-x-full group-hover/btn:translate-x-full transition-transform duration-600" />
-      <ShoppingCart className="w-4 h-4" />
-      Buy on Amazon
+      <ShoppingCart className={compact ? "w-3.5 h-3.5" : "w-4 h-4"} />
+      {compact ? "Buy" : "Buy on Amazon"}
     </motion.a>
   );
 }
@@ -191,6 +192,53 @@ function CharacterPhoto({ slug, alt }: { slug: string; alt: string }) {
   );
 }
 
+/**
+ * Mobile-only bar with the fastest complete option. It appears once the
+ * Quick answer box has scrolled away and hides while the full shopping list
+ * is on screen, so it never covers buttons the visitor is already looking at.
+ */
+function MobileBuyBar({ item }: { item: ProductLink }) {
+  const [show, setShow] = useState(false);
+  useEffect(() => {
+    let frame = 0;
+    const check = () => {
+      frame = 0;
+      const vh = window.innerHeight;
+      const qa = document.getElementById("quick-answer")?.getBoundingClientRect();
+      const list = document.getElementById("shopping-list")?.closest("section")?.getBoundingClientRect();
+      const qaVisible = !!qa && qa.bottom > 0 && qa.top < vh;
+      const listVisible = !!list && list.bottom > 0 && list.top < vh;
+      const pastAnswer = !!qa && qa.bottom <= 0;
+      setShow(pastAnswer && !qaVisible && !listVisible);
+    };
+    const onScroll = () => {
+      if (!frame) frame = requestAnimationFrame(check);
+    };
+    check();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    window.addEventListener("resize", onScroll);
+    return () => {
+      window.removeEventListener("scroll", onScroll);
+      window.removeEventListener("resize", onScroll);
+      if (frame) cancelAnimationFrame(frame);
+    };
+  }, []);
+  return (
+    <div
+      className={`lg:hidden fixed inset-x-0 bottom-0 z-40 transition-transform duration-300 ${show ? "translate-y-0" : "translate-y-full"}`}
+      aria-hidden={!show}
+    >
+      <div className="mx-3 mb-3 flex items-center gap-3 rounded-2xl bg-[#111b63] text-white px-4 py-3 shadow-2xl shadow-black/30">
+        <div className="min-w-0 flex-1">
+          <p className="text-[10px] uppercase tracking-wider text-[#FF9900]" style={{ fontWeight: 800 }}>Fastest option</p>
+          <p className="text-sm truncate" style={{ fontWeight: 600 }}>{item.name}</p>
+        </div>
+        <AmazonButton url={item.url} name={item.name} compact />
+      </div>
+    </div>
+  );
+}
+
 const fmt = (d: string) => new Date(d + "T00:00:00").toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" });
 
 export function BlogPost() {
@@ -258,7 +306,7 @@ export function BlogPost() {
   ];
 
   return (
-    <div style={{ fontFamily: "'Inter', sans-serif" }} className="bg-[#fafbff]">
+    <div style={{ fontFamily: "'Inter', sans-serif" }} className="bg-[#fafbff] pb-20 lg:pb-0">
       {/* ═══ HEADER ═══ */}
       <header className="bg-gradient-to-br from-[#070b2e] via-[#111b63] to-[#1a237e] text-white">
         <div className="max-w-6xl mx-auto px-4 lg:px-8 pt-8 pb-10 lg:grid lg:grid-cols-[minmax(0,1fr)_440px] lg:gap-10 lg:items-center">
@@ -285,6 +333,27 @@ export function BlogPost() {
               <Zap className="w-4 h-4" /> Quick answer
             </p>
             <p className="text-gray-900 text-[1.05rem] leading-relaxed" style={{ fontWeight: 500 }}>{intro[0]}</p>
+            {items.length > 0 && (
+              <div className="mt-5 rounded-xl bg-[#fff8ec] border border-[#FF9900]/25 p-3 sm:p-4">
+                <p className="text-xs uppercase tracking-wider text-[#c26f00] mb-2" style={{ fontWeight: 800 }}>Shop the look</p>
+                <ul className="divide-y divide-[#FF9900]/15">
+                  {items.slice(0, 3).map((it, i) => (
+                    <li key={i} className="flex items-center justify-between gap-3 py-2">
+                      <span className="min-w-0 text-sm text-gray-800 leading-snug" style={{ fontWeight: 600 }}>
+                        {i === 0 && costume.handwritten && <span className="block text-[11px] text-green-700" style={{ fontWeight: 700 }}>Fastest complete option</span>}
+                        <span className="line-clamp-2">{it.name}</span>
+                      </span>
+                      <span className="shrink-0"><AmazonButton url={it.url} name={it.name} compact /></span>
+                    </li>
+                  ))}
+                </ul>
+                {items.length > 3 && (
+                  <a href="#shopping-list" className="mt-2 inline-flex items-center gap-1 text-sm text-[#1a237e] hover:underline" style={{ fontWeight: 600 }}>
+                    See all {items.length} pieces <ChevronRight className="w-3.5 h-3.5" />
+                  </a>
+                )}
+              </div>
+            )}
             {costume.quickFacts && costume.quickFacts.length > 0 && (
               <dl className="mt-5 grid sm:grid-cols-2 gap-x-6 gap-y-3 border-t border-gray-100 pt-5">
                 {costume.quickFacts.map((f) => (
@@ -440,6 +509,8 @@ export function BlogPost() {
           </div>
         </aside>
       </div>
+
+      {items[0] && <MobileBuyBar item={items[0]} />}
 
       {/* ═══ RELATED ═══ */}
       {related.length > 0 && (
