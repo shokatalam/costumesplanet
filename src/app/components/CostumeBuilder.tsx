@@ -10,6 +10,9 @@ import {
   Star, Package, Plus, Loader2, ChefHat, Shield, ShieldCheck,
 } from "lucide-react";
 import { projectId, publicAnonKey } from "/utils/supabase/info";
+import { costumes, type CostumeBlog } from "../data/costumes";
+import { getScrapedItems, loadItemMap } from "../data/costumeLinks";
+import { tidyProductList, mergeExactLinks } from "../data/itemUtils";
 
 /* ===============================================================
    BOT PROTECTION: proof-of-work solver + slider verification
@@ -265,6 +268,8 @@ interface Item {
   productImages: ProductImg[];
   loadingProducts: boolean;
   equipped: boolean;
+  /** Exact product from one of our guides: keep its link, don't swap in search results. */
+  exact?: boolean;
 }
 
 interface ZoneDef {
@@ -334,6 +339,71 @@ const FALLBACK_ARCH: Archetype = {
   label:"Custom",emoji:"\u{1F3AD}",palette:["#FF9900","#6366f1"],keywords:[],
   items:n=>[mk(`${n} Headwear`,`${n} costume hat headpiece`,"head","\u{1F3A9}","$8-20"),mk(`${n} Main Outfit`,`${n} costume`,"torso","\u{1F454}","$20-50"),mk(`${n} Bottoms`,`${n} costume pants bottoms`,"legs","\u{1F456}","$15-30"),mk(`${n} Accessories`,`${n} costume accessories gloves`,"hands","\u{1F397}\uFE0F","$8-18"),mk(`${n} Shoes`,`${n} costume shoes boots`,"feet","\u{1F462}","$18-38"),mk(`${n} Props`,`${n} costume prop`,"props","\u2694\uFE0F","$10-25")],
 };
+
+/* ===============================================================
+   GUIDE MATCHING: a character we've written a guide for gets that
+   guide's real pieces (and its exact Amazon products), not a template.
+   =============================================================== */
+const MATCH_STOP = new Set("costume costumes cosplay diy outfit outfits halloween adult adults kids kid women men womens mens sexy deluxe best dress dressing the a an for of and how to make plus size ideas idea guide".split(" "));
+const mtoks = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, " ").split(" ").filter(w => w.length > 1 && !MATCH_STOP.has(w));
+
+const GENERIC_WORDS = new Set("pirate pirates zombie witch wizard vampire ninja princess queen king knight viking cowboy cowgirl nurse doctor police cop superhero hero villain cat dog bunny rabbit fox wolf bear tiger lion fairy angel devil demon ghost skeleton mummy werewolf robot alien astronaut soldier army samurai spartan gladiator mermaid clown hippie disco punk captain warrior space anime retro 80s 90s 70s sailor chef pilot firefighter scientist detective spy greek roman egyptian medieval steampunk cyberpunk monster creature dinosaur dragon unicorn elf dwarf goblin".split(" "));
+
+function findGuide(q: string): CostumeBlog | null {
+  const qt = mtoks(q);
+  if (!qt.length) return null;
+  // Words that describe a type of costume rather than one character.
+  const generic = GENERIC_WORDS;
+  const specific = qt.some(w => !generic.has(w));
+  let best: CostumeBlog | null = null, bs = 0;
+  for (const c of costumes) {
+    const nameT = mtoks(c.characterName || "");
+    const slugT = mtoks(c.slug);
+    const required = nameT.length ? nameT : slugT;
+    // Only pages with real pieces: written guides, or pages with their original products.
+    if (!c.handwritten && !(getScrapedItems(c.slug) || []).length) continue;
+    const fullName = required.every(w => qt.includes(w)) && qt.every(w => required.includes(w) || slugT.includes(w));
+    const partName = c.handwritten && specific && nameT.length > 0 && qt.every(w => nameT.includes(w));
+    if (!fullName && !partName) continue;
+    let sc = qt.length * 10 + (c.handwritten ? 8 : 0) + (fullName ? 40 : 0);
+    sc -= Math.max(0, slugT.length - qt.length);
+    if (sc > bs) { bs = sc; best = c; }
+  }
+  return best;
+}
+
+const ZONE_RULES: [RegExp, ZoneId][] = [
+  [/\b(boots?|shoes?|sneakers?|sandals?|heels?|slippers?|flats|loafers?|oxfords?|moccasins?|mary janes|footwear|foot covers?|converse|havaianas|skates?)\b/i, "feet"],
+  [/\b(gloves?|mittens?|gauntlets?|bracers?|wrist\w*|watch|bracelets?|rings?|claws?|arm sleeves?|cuffs?|sweatbands?|paws?)\b/i, "hands"],
+  [/\b(pants?|jeans?|trousers?|shorts|skirts?|leggings?|tights|stockings?|socks?|overalls?|chaps|breeches|joggers?|sweatpants|tail|knee)\b/i, "legs"],
+  [/\b(wigs?|hair|hats?|caps?|helmets?|masks?|facemask|crowns?|tiaras?|headbands?|headwear|headpiece|ears|beanie|hood|glasses|goggles|sunglasses|eyeglasses|face|makeup|paint|contacts|earrings?|beard|nose|teeth|horns?|bandana|eyebrows|lashes|lipstick|eyeliner|eyeshadow|bald)\b/i, "head"],
+  [/\b(swords?|guns?|blasters?|staff|wands?|props?|plush|toy|axe|bat|bow|arrows?|shield|bag|satchel|lights?|cigars?|cigarettes|book|knife|daggers?|spear|pickaxe|weapons?|figure|binoculars|trolley|money|blood|flail|backpack)\b/i, "props"],
+];
+const ZONE_EMOJI: Record<ZoneId, string> = { head: "\u{1F451}", torso: "\u{1F454}", hands: "\u{1F9E4}", legs: "\u{1F456}", feet: "\u{1F462}", props: "\u2694\uFE0F" };
+const ZONE_PRICE: Record<ZoneId, string> = { head: "$10-25", torso: "$20-50", hands: "$8-18", legs: "$15-30", feet: "$20-40", props: "$10-25" };
+function zoneOf(name: string): ZoneId {
+  for (const [re, z] of ZONE_RULES) if (re.test(name)) return z;
+  return "torso";
+}
+
+/** The guide's shopping list, with exact products wherever we have them. */
+function guideItems(c: CostumeBlog): Item[] {
+  const scraped = tidyProductList(getScrapedItems(c.slug) || []);
+  const list = c.curatedItems
+    ? mergeExactLinks(c.curatedItems, scraped, `${c.slug} ${c.characterName ?? ""}`)
+    : scraped.length ? scraped.map(i => ({ ...i, exact: true })) : c.items.map(i => ({ name: i.name, url: i.amazonUrl }));
+  const who = c.characterName || c.title.replace(/\s*(costume|cosplay).*$/i, "");
+  return list.slice(0, 12).map(li => {
+    const zone = zoneOf(li.name);
+    const asin = extractAsin(li.url) || "";
+    const exact = !!asin && /\/dp\//.test(li.url);
+    return {
+      id: uid(), name: li.name, search: `${who} ${li.name}`.slice(0, 80), url: li.url,
+      zone, emoji: ZONE_EMOJI[zone], price: ZONE_PRICE[zone], img: fallbackImg(li.name), asin,
+      productImages: [], loadingProducts: !exact, equipped: false, exact,
+    };
+  });
+}
 
 function detect(input: string): Archetype {
   const l = input.toLowerCase(); let best: Archetype | null = null, bs = 0;
@@ -596,7 +666,7 @@ function RecipeStep({
           <div className={`space-y-1.5 ${isComplete ? "opacity-50 hover:opacity-100 transition-opacity" : ""}`}>
             {!isComplete && (
               <p className="text-[10px] text-white/20 uppercase tracking-wider mb-2" style={{ fontWeight: 600 }}>
-                Available pieces \u2014 click + or drag
+                Available pieces — click + or drag
               </p>
             )}
             {isComplete && (
@@ -624,7 +694,31 @@ function RecipeStep({
 /* ===============================================================
    MAIN BUILDER
    =============================================================== */
-const SUGGESTIONS = ["Jack Sparrow", "Darth Vader", "Elsa", "Spider-Man", "Wednesday Addams", "Pirate Captain", "Zombie Nurse", "Samurai Warrior", "Sailor Moon", "Cowboy", "Cyberpunk", "Viking"];
+const SUGGESTIONS = ["Harley Quinn", "Deadpool", "Tinker Bell", "Daniel Tiger", "Jon Snow", "Tanjiro", "Captain Hook", "The Grinch", "Pirate Captain", "Zombie Nurse", "Viking", "Cyberpunk"];
+
+/** For costumes we haven't written up: point to the nearest guides we have. */
+function ClosestGuides({ q }: { q: string }) {
+  const qt = mtoks(q);
+  if (!qt.length) return null;
+  const scored = costumes
+    .filter(c => c.handwritten)
+    .map(c => {
+      const words = new Set([...mtoks(c.characterName || ""), ...mtoks(c.slug), ...mtoks(c.title), ...c.tags.flatMap(t => mtoks(t)), ...mtoks(c.category)]);
+      return { c, s: qt.filter(w => w.length > 3 && words.has(w)).length };
+    })
+    .filter(x => x.s > 0)
+    .sort((a, b) => b.s - a.s)
+    .slice(0, 3);
+  if (!scored.length) return null;
+  return (
+    <div className="mt-4 text-xs text-white/40">
+      Related guides:{" "}
+      {scored.map(({ c }, i) => (
+        <span key={c.slug}>{i > 0 && " · "}<Link to={`/${c.slug}/`} className="text-[#FF9900] hover:underline">{c.characterName || c.title}</Link></span>
+      ))}
+    </div>
+  );
+}
 
 export function CostumeBuilder() {
   const [sp, setSp] = useSearchParams();
@@ -636,14 +730,19 @@ export function CostumeBuilder() {
   const [building, setBuilding] = useState(false);
   const [copied, setCopied] = useState(false);
   const [showArch, setShowArch] = useState(false);
-  const [verified, setVerified] = useState(() => !!sessionStorage.getItem("cp_challenge"));
+  // The proof-of-work check runs silently with each product search (it takes
+  // milliseconds), so visitors no longer have to drag a slider first.
+  const [verified, setVerified] = useState(true);
+  const [guide, setGuide] = useState<CostumeBlog | null>(null);
   const [pendingQuery, setPendingQuery] = useState("");
   const resRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => { if (initQ && !items.length) { if (verified) go(initQ); else setPendingQuery(initQ); } }, []);
+  useEffect(() => { loadItemMap().catch(() => {}); if (initQ && !items.length) go(initQ); }, []);
 
   async function fetchProductImages(newItems: Item[]) {
-    const queries = newItems.map(i => i.search);
+    const targets = newItems.filter(i => !i.exact);
+    if (!targets.length) return;
+    const queries = targets.map(i => i.search);
     // Solve a fresh challenge for each product search (challenges are one-time use)
     let challengeData: ChallengeToken | null = null;
     try { challengeData = await solveChallenge(); } catch (e) { console.log("Challenge solve failed:", e); }
@@ -657,6 +756,7 @@ export function CostumeBuilder() {
       const data = await res.json();
       const productMap: Record<string, ProductImg[]> = data.products || {};
       setItems(prev => prev.map(item => {
+        if (item.exact) return item;
         const results = productMap[item.search];
         if (results && results.length > 0) {
           return {
@@ -689,11 +789,14 @@ export function CostumeBuilder() {
     startTransition(() => {
       setSp({ q: t }, { replace: true });
     });
-    const a = force || detect(t);
+    const g = force ? null : findGuide(t);
+    setGuide(g);
+    const a = force || (g ? { label: g.handwritten ? "From our guide" : g.category, emoji: "\u{1F4D8}", palette: ["#FF9900", "#1a237e"] as [string, string], keywords: [], items: () => [] } : detect(t));
     setArch(a);
-    setTimeout(() => {
+    setTimeout(async () => {
       _n = 0;
-      const newItems = a.items(t).map(i => inflate(i)).map(i => ({ ...i, loadingProducts: true }));
+      if (g) { try { await loadItemMap(); } catch { /* use what we have */ } }
+      const newItems = g ? guideItems(g) : a.items(t).map(i => inflate(i)).map(i => ({ ...i, loadingProducts: true }));
       setItems(newItems);
       setBuilding(false);
       fetchProductImages(newItems);
@@ -725,7 +828,8 @@ export function CostumeBuilder() {
   const eq = useMemo(() => items.filter(i => i.equipped), [items]);
   const eqAsins = useMemo(() => eq.map(i => i.asin).filter((a): a is string => !!a && /^[A-Z0-9]{10}$/.test(a)), [eq]);
   const filledSet = useMemo(() => new Set(ZONES.filter(z => eq.some(i => i.zone === z.id)).map(z => z.id)) as Set<ZoneId>, [eq]);
-  const pct = Math.round((filledSet.size / ZONES.length) * 100);
+  const zonesInUse = ZONES.filter(z => items.some(i => i.zone === z.id)).length || 1;
+  const pct = Math.round((filledSet.size / zonesInUse) * 100);
   const budget = eq.reduce((a, i) => { const [lo, hi] = parsePriceRange(i.price); return [a[0] + lo, a[1] + hi]; }, [0, 0] as [number, number]);
   const isSinglePrice = budget[0] === budget[1];
   const budgetDisplay = isSinglePrice ? fmtPrice(budget[0]) : `${fmtPrice(budget[0])} \u2013 ${fmtPrice(budget[1])}`;
@@ -850,8 +954,26 @@ export function CostumeBuilder() {
                       {name} <span className="text-white/20">Costume Recipe</span>
                     </h2>
                     <p className="text-white/30 text-sm mt-2 max-w-lg">
-                      Follow these {activeZones.length} steps to assemble your perfect {name} costume. Each step includes real Amazon products you can buy instantly.
+                      {guide
+                        ? <>Built from our {guide.characterName || name} guide: the pieces that actually make the look{items.some(i => i.exact) ? `, with ${items.filter(i => i.exact).length} exact Amazon products` : ""}.</>
+                        : <>Follow these {activeZones.length} steps to assemble your {name} costume. Each step shows Amazon products to choose from.</>}
                     </p>
+                    {guide && (
+                      <div className="mt-4 flex flex-wrap items-center gap-2">
+                        {(guide.quickFacts || []).slice(0, 3).map(f => (
+                          <span key={f.label} className="text-[11px] px-2.5 py-1 rounded-full bg-white/[0.06] text-white/60 border border-white/[0.06]">
+                            <span className="text-white/35">{f.label}:</span> {f.value}
+                          </span>
+                        ))}
+                        <Link to={`/${guide.slug}/`} className="text-xs px-3 py-1.5 rounded-full bg-[#FF9900] text-white inline-flex items-center gap-1" style={{ fontWeight: 600 }}>
+                          Read the full guide <ArrowRight className="w-3 h-3" />
+                        </Link>
+                        <button onClick={() => go(name, detect(name))} className="text-[11px] text-white/35 hover:text-white/60 underline underline-offset-2">
+                          Build a generic version instead
+                        </button>
+                      </div>
+                    )}
+                    {!guide && <ClosestGuides q={name} />}
                   </div>
 
                   {/* Right: Stats + actions */}
