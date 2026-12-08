@@ -29,16 +29,25 @@ const HEADING =
 
 export function tidyProductList(items: { name: string; url: string }[]): ProductLink[] {
   const byUrl = new Map<string, ProductLink>();
+  const headingOnly = new Map<string, ProductLink>();
   for (const raw of items) {
     if (!raw?.url?.startsWith("http") || !raw.name) continue;
     const name = cleanItemName(raw.name);
-    if (!name || HEADING.test(name)) continue;
+    if (!name) continue;
     const key = raw.url.split("?")[0];
+    if (HEADING.test(name)) {
+      // Keep it aside: a real product can have a heading-like name
+      // ("Christine White Dressing"); it only goes if another entry covers the link.
+      const h = headingOnly.get(key);
+      if (!h || name.length < h.name.length) headingOnly.set(key, { name, url: raw.url });
+      continue;
+    }
     const prev = byUrl.get(key);
     // Same product listed twice (summary list + detailed list): keep the
     // shorter, more product-like name.
     if (!prev || name.length < prev.name.length) byUrl.set(key, { name, url: raw.url });
   }
+  for (const [key, h] of headingOnly) if (!byUrl.has(key)) byUrl.set(key, h);
   return [...byUrl.values()];
 }
 
