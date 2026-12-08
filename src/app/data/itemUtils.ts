@@ -126,5 +126,7 @@ export function mergeExactLinks(curated: ProductLink[], scraped: ProductLink[], 
   }
 
   for (const p of pool) if (!p.used) out.push({ name: p.name, url: p.url, exact: true });
-  return out;
+  // Exact products always lead the list (and the "Shop the look" picks);
+  // items that only have a search link follow as extras.
+  return [...out.filter((o) => o.exact), ...out.filter((o) => !o.exact)];
 }

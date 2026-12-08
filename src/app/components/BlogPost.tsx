@@ -75,6 +75,8 @@ function toSafeUrl(url: string, productName: string): string {
 
 function AmazonButton({ url, name, compact = false }: { url: string; name?: string; compact?: boolean }) {
   const safeHref = toSafeUrl(url, name || "Halloween costume");
+  // A search link opens a results page, not one product: say so.
+  const isSearch = /amazon\.[^/]+\/s\?/.test(safeHref);
   return (
     <motion.a
       whileHover={{ scale: 1.04 }}
@@ -82,13 +84,13 @@ function AmazonButton({ url, name, compact = false }: { url: string; name?: stri
       href={safeHref}
       target="_blank"
       rel="noopener noreferrer nofollow sponsored"
-      aria-label={name ? `Buy ${name} on Amazon` : "Buy on Amazon"}
+      aria-label={isSearch ? `See ${name ?? "options"} on Amazon` : name ? `Buy ${name} on Amazon` : "Buy on Amazon"}
       className={`group/btn relative inline-flex items-center gap-2 ${compact ? "px-3.5 py-2 text-xs" : "px-5 py-2.5 text-sm"} bg-gradient-to-r from-[#FF9900] to-[#ffb84d] text-white rounded-xl shadow-[0_4px_16px_rgba(255,153,0,0.25)] hover:shadow-[0_6px_24px_rgba(255,153,0,0.4)] transition-all whitespace-nowrap overflow-hidden`}
       style={{ fontWeight: 600 }}
     >
       <span className="absolute inset-0 bg-gradient-to-r from-transparent via-white/20 to-transparent -translate-x-full group-hover/btn:translate-x-full transition-transform duration-600" />
       <ShoppingCart className={compact ? "w-3.5 h-3.5" : "w-4 h-4"} />
-      {compact ? "Buy" : "Buy on Amazon"}
+      {isSearch ? (compact ? "Options" : "See options") : compact ? "Buy" : "Buy on Amazon"}
     </motion.a>
   );
 }
