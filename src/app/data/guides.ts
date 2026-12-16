@@ -22,6 +22,8 @@ import { guidesBatch9 } from "./guides-batch-2026-12d";
 import { guidesBatch10 } from "./guides-batch-2026-12e";
 import { guidesBatch11 } from "./guides-batch-2026-12f";
 import { guidesBatch12 } from "./guides-batch-2026-12g";
+import { guidesBatch13 } from "./guides-batch-2026-12h";
+import { guidesBatch14 } from "./guides-batch-2026-12i";
 import { guidesDeep } from "./guides-deep";
 import { guidesDeep2 } from "./guides-deep-2";
 import { guidesDeep3 } from "./guides-deep-3";
@@ -933,7 +935,7 @@ const guidesBatch1: Record<string, GuideContent> = {
 };
 
 // All hand-written guides, keyed by slug. Later batches live in their own files.
-const base: Record<string, GuideContent> = { ...guidesBatch1, ...guidesBatch2, ...guidesBatch3, ...guidesBatch4, ...guidesBatch5, ...guidesBatch6, ...guidesBatch7, ...guidesBatch8, ...guidesBatch9, ...guidesBatch10, ...guidesBatch11, ...guidesBatch12 };
+const base: Record<string, GuideContent> = { ...guidesBatch1, ...guidesBatch2, ...guidesBatch3, ...guidesBatch4, ...guidesBatch5, ...guidesBatch6, ...guidesBatch7, ...guidesBatch8, ...guidesBatch9, ...guidesBatch10, ...guidesBatch11, ...guidesBatch12, ...guidesBatch13, ...guidesBatch14 };
 
 const deepSources = [guidesDeep, guidesDeep2, guidesDeep3, guidesDeep4, guidesDeep5, guidesDeep6, guidesDeep7];
 

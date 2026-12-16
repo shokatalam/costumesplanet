@@ -4,7 +4,7 @@ Costume/cosplay guide site with Amazon affiliate links (tag `cplanet0c-20`). Vit
 
 ## Content model
 - `src/app/data/costumes.ts` — all 241 costume slugs/categories (template data).
-- Hand-written guides live in `src/app/data/guides-batch-*.ts` (`GuideContent`), merged in `guides.ts` (`const base = {...guidesBatch1..N}`). Newest: `guides-batch-2026-12g.ts` = `guidesBatch12`.
+- Hand-written guides live in `src/app/data/guides-batch-*.ts` (`GuideContent`), merged in `guides.ts` (`const base = {...guidesBatch1..N}`). Newest: `guides-batch-2026-12i.ts` = `guidesBatch14`.
 - Deep rewrites: `guides-deep*.ts` (`deepSources`). SERP title/meta overrides: `serp.ts`. Hubs, `isIndexable`, `relatedGuides`: `site.ts`.
 - Only hand-written guides are indexable; template pages are `noindex,follow` and stay out of the sitemap.
 - Guide shape: `characterName, updated, seoTitle, metaDescription, h1Title, excerpt, intro[], quickFacts[4], items[], dressingGuide[], about[], faqs[], sections[]` (`placement: "top" | "middle" | "end"`, `paragraphs | bullets | table`).
